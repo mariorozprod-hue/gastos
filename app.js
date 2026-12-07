@@ -517,9 +517,44 @@ function vistaAjustes() {
 
 /* ---------- Hojas ---------- */
 const hoja = $('#hoja'), velo = $('#velo');
-function abrirHoja(html) { hoja.onclick = hoja.oninput = null; hoja.innerHTML = html; hoja.hidden = velo.hidden = false; hoja.scrollTop = 0; }
-function cerrarHoja() { hoja.hidden = velo.hidden = true; hoja.innerHTML = ''; }
+// Con una hoja abierta el fondo no se mueve: se fija la página donde estaba
+let yFondo = 0;
+function fijarFondo(si) {
+  if (si === document.body.classList.contains('fijo')) return;
+  if (si) { yFondo = scrollY; document.body.style.top = -yFondo + 'px'; document.body.classList.add('fijo'); }
+  else { document.body.classList.remove('fijo'); document.body.style.top = ''; scrollTo(0, yFondo); }
+}
+const soltarHoja = () => { hoja.style.transition = hoja.style.transform = velo.style.opacity = ''; };
+function abrirHoja(html) { hoja.onclick = hoja.oninput = null; soltarHoja(); hoja.innerHTML = '<button type="button" class="cerrar" aria-label="Cerrar">✕</button>' + html; hoja.hidden = velo.hidden = false; hoja.scrollTop = 0; fijarFondo(true); }
+function cerrarHoja() { if (document.activeElement && hoja.contains(document.activeElement)) document.activeElement.blur(); hoja.hidden = velo.hidden = true; hoja.innerHTML = ''; soltarHoja(); fijarFondo(false); }
 velo.addEventListener('click', cerrarHoja);
+hoja.addEventListener('click', (e) => { if (e.target.closest('.cerrar')) cerrarHoja(); });
+velo.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+// Arrastrar la hoja hacia abajo la cierra (desde el asa, o desde cualquier punto si está arriba del todo)
+let arr = null;
+hoja.addEventListener('touchstart', (e) => {
+  const t = e.touches[0], asa = t.clientY - hoja.getBoundingClientRect().top < 52;
+  arr = e.touches.length === 1 && (asa || hoja.scrollTop <= 0) ? { y: t.clientY, t: Date.now(), d: 0, asa, on: false } : null;
+}, { passive: true });
+hoja.addEventListener('touchmove', (e) => {
+  if (!arr) return;
+  const d = e.touches[0].clientY - arr.y;
+  if (!arr.on) { if (d < -6 || (!arr.asa && hoja.scrollTop > 0)) { arr = null; return; } if (d < 8) return; arr.on = true; if (document.activeElement && hoja.contains(document.activeElement)) document.activeElement.blur(); }
+  if (e.cancelable) e.preventDefault();
+  arr.d = Math.max(0, d); hoja.style.transition = 'none'; hoja.style.transform = `translateY(${arr.d}px)`; velo.style.opacity = String(Math.max(0.25, 1 - arr.d / 500));
+}, { passive: false });
+const finArrastre = () => {
+  const a = arr; arr = null; if (!a || !a.on) return;
+  hoja.style.transition = 'transform .18s ease-out';
+  if (a.d > 120 || (a.d > 40 && a.d / (Date.now() - a.t) > 0.5)) { hoja.style.transform = 'translateY(100%)'; velo.style.opacity = '0'; setTimeout(cerrarHoja, 170); }
+  else { hoja.style.transform = ''; velo.style.opacity = ''; }
+};
+hoja.addEventListener('touchend', finArrastre); hoja.addEventListener('touchcancel', finArrastre);
+// Con el teclado abierto, la hoja y los avisos se quedan por encima de él
+if (window.visualViewport) {
+  const ajustar = () => { const vv = visualViewport; document.documentElement.style.setProperty('--tecl', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px'); };
+  visualViewport.addEventListener('resize', ajustar); visualViewport.addEventListener('scroll', ajustar);
+}
 const chipsCat = (sel, ingreso) => E.cats.filter((c) => !!c.ingreso === ingreso).map((c) => `<button type="button" class="chip ${c.id === sel ? 'on' : ''}" data-cat="${c.id}">${esc(c.icono)} ${esc(c.nombre)}</button>`).join('');
 
 function hojaMov(m, cola = false) {
@@ -715,16 +750,16 @@ function hojaWallet() {
   const base = location.origin + location.pathname;
   abrirHoja(`<h3>Conectar el wallet</h3><p class="nota">El móvil avisa a esta app en cuanto pagas. Se configura una sola vez.</p>
     <label>iPhone (app Atajos)</label>
-    ${servidor ? `<ol class="pasos"><li>Atajos → Automatización → <b>+</b> → <b>Transacción</b>.</li><li>Marca tus tarjetas y elige <b>Ejecutar inmediatamente</b>.</li>
-    <li>Acción <b>Solicitar entrada</b> (texto), con la pregunta: <i>¿Qué concepto es?</i> seguida de las variables Importe y Comercio de la <b>Entrada del atajo</b>.</li>
+    ${servidor ? `<ol class="pasos"><li>En Atajos, crea un atajo y pon arriba el disparador <b>Cartera</b>: «Al usar» tu tarjeta.</li>
+    <li>Acción <b>Solicitar entrada</b> (texto), con la pregunta: <i>¿Qué concepto es?</i> seguida del Importe y el Comercio de la variable <b>Transacción</b>.</li>
     <li>Acción <b>Obtener contenido de URL</b>:</li></ol><code>${esc(base)}api/wallet</code>
-    <ol class="pasos" start="5"><li>Método <b>POST</b>, cuerpo <b>JSON</b> con tres campos de texto: <code>importe</code> = Importe, <code>comercio</code> = Comercio, <code>concepto</code> = Entrada proporcionada.</li>
+    <ol class="pasos" start="4"><li>Método <b>POST</b>, cuerpo <b>JSON</b> con tres campos de texto: <code>importe</code> = Importe, <code>comercio</code> = Comercio, <code>concepto</code> = Entrada proporcionada.</li>
     <li>Si el servidor tiene token: cabecera <code>Authorization</code> = <code>Bearer TU_TOKEN</code>.</li></ol>
     <p class="nota">Si dejas el concepto vacío, el pago llega igual y queda pendiente de clasificar aquí.</p>`
-    : `<ol class="pasos"><li>Atajos → Automatización → <b>+</b> → <b>Transacción</b>.</li><li>Marca tus tarjetas y elige <b>Ejecutar inmediatamente</b>.</li>
-    <li>Acción <b>Texto</b> con dos líneas: la variable <b>Importe</b> y, debajo, la variable <b>Comercio</b> (salen de la Entrada del atajo).</li>
-    <li>Acción <b>Codificar URL</b> sobre ese texto.</li><li>Acción <b>Abrir URL</b> con esta dirección seguida del texto codificado:</li></ol>
-    <code>${esc(base)}#pago=</code><p class="nota" style="margin-top:8px">Al pagar se abre Safari con esta pantalla preguntando el concepto. Usa la app siempre desde Safari: el icono de «Añadir a pantalla de inicio» guarda sus datos aparte y no vería estos pagos.</p>`}
+    : `<ol class="pasos"><li>En Atajos, crea un atajo y pon arriba el disparador <b>Cartera</b>: «Al usar» tu tarjeta.</li>
+    <li>Acción <b>Texto</b> con dos líneas: de la variable <b>Transacción</b>, el <b>Importe</b> y, debajo, el <b>Comercio</b>.</li>
+    <li>Acción <b>Codificar URL</b> sobre ese texto.</li><li>Otra acción <b>Texto</b> con esta dirección y, pegado detrás, el texto codificado:</li></ol>
+    <code>${esc(base)}#pago=</code><ol class="pasos" start="5"><li>Acción <b>Abrir URL</b> con ese último texto.</li></ol><p class="nota" style="margin-top:8px">Al pagar se abre Safari con esta pantalla preguntando el concepto. Usa la app siempre desde Safari: el icono de «Añadir a pantalla de inicio» guarda sus datos aparte y no vería estos pagos.</p>`}
     <label>Android (MacroDroid o Tasker)</label>
     <ol class="pasos"><li>Disparador: notificación recibida de <b>Google Wallet</b>.</li><li>Acción: ${servidor ? 'petición HTTP POST a la dirección de arriba' : 'abrir la URL de arriba'} con el importe y el comercio sacados del texto de la notificación.</li></ol>
     <button class="boton sec" id="w-prueba">Simular un pago de prueba</button><button class="boton" id="w-ok">Entendido</button>`);
@@ -770,9 +805,9 @@ function pintar() {
   if (t === 'inicio') activarGrafica();
 }
 let tAviso;
-function aviso(t) { const el = $('#aviso'); el.textContent = t; el.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => (el.hidden = true), 1800); }
+function aviso(t) { const el = $('#aviso'); el.classList.toggle('alto', !hoja.hidden); el.textContent = t; el.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => (el.hidden = true), 1800); }
 
-addEventListener('hashchange', () => { if (bloqueado) return; const p = pagoEnUrl(); pintar(); scrollTo(0, 0); if (p) hojaMov(p, true); });
+addEventListener('hashchange', () => { if (bloqueado) return; if (!hoja.hidden) cerrarHoja(); const p = pagoEnUrl(); pintar(); scrollTo(0, 0); if (p) hojaMov(p, true); });
 $('#mas').addEventListener('click', () => { if (!bloqueado) hojaMov(null); });
 vista.addEventListener('click', (e) => {
   const b = e.target.closest('[data-acc]'); if (!b) return;
