@@ -1,6 +1,6 @@
 // Permite abrir la app sin conexión. Red primero; caché si no hay red.
-const CACHE = 'gastos-v4';
-const BASE = ['./', 'index.html', 'app.js', 'estilos.css', 'icono.svg', 'manifest.webmanifest'];
+const CACHE = 'gastos-v5';
+const BASE = ['./', 'index.html', 'app.js', 'estilos.css', 'icono.svg', 'icono-180.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));
