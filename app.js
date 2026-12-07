@@ -43,8 +43,8 @@ const aTexto = (c) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
 const slug = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
 const S = (t) => t.split('|').map((nombre) => ({ id: slug(nombre), nombre }));
 const CATS_BASE = [
-  { id: 'bares', nombre: 'Bares y restaurantes', icono: '🍽️', subs: S('Cafés|Desayunos|Meriendas|Pintxos|Comidas|Cenas|Vinos|Comida rápida') },
-  { id: 'ocio', nombre: 'Ocio y fiesta', icono: '🎉', subs: S('Copas|Discotecas|Conciertos y entradas|Cine|Cultura|Juegos y bolos|Vaper') },
+  { id: 'bares', nombre: 'Bares y restaurantes', icono: '🍽️', subs: S('Cafés|Desayunos|Meriendas|Comidas|Cenas|Vinos|Comida rápida') },
+  { id: 'ocio', nombre: 'Ocio y fiesta', icono: '🎉', subs: S('Pinchos|Cañas|Copas|Discotecas|Conciertos y entradas|Cine|Cultura|Juegos y bolos|Vaper') },
   { id: 'vida', nombre: 'Vida diaria', icono: '🛒', subs: S('Supermercado|Peluquería|Lentillas|Compras Amazon|Cafés oficina') },
   { id: 'coche', nombre: 'Coche y ciudad', icono: '🚗', subs: S('Gasolina|Aparcamiento|Zona naranja|Peajes|Taller|Seguro|Multas|Transporte público|Taxi y Uber') },
   { id: 'viajes', nombre: 'Viajes', icono: '✈️', subs: S('Avión|Tren|Bus|Hotel|Metro|Vacaciones') },
@@ -811,9 +811,12 @@ vista.addEventListener('change', (e) => {
   if (e.target.id === 'presu') { E.presupuesto = aCentimos(e.target.value); guardar(); aviso(E.presupuesto ? 'Presupuesto guardado' : 'Sin presupuesto'); }
   if (e.target.id === 'fichero2' && e.target.files[0]) {
     e.target.files[0].text().then((t) => { const d = JSON.parse(t); if (!Array.isArray(d.movs)) throw 0;
+      // El archivo puede traer subcategorías nuevas para categorías que ya existen
+      for (const x of Array.isArray(d.subs) ? d.subs.slice(0, 50) : []) { const c = E.cats.find((y) => y.id === x.cat), id = String(x.id ?? '').replace(/[^\w-]/g, '').slice(0, 40), nombre = String(x.nombre ?? '').slice(0, 40);
+        if (c && !c.ingreso && id && nombre && !c.subs.some((y) => y.id === id)) c.subs.push({ id, nombre }); }
       const ya = new Map(E.movs.map((m) => [m.id, m])), todos = sanear({ movs: d.movs }).movs, nuevos = todos.filter((m) => !ya.has(m.id)); let puestos = 0;
       // Los que ya estaban y siguen sin clasificar toman la categoría del archivo
-      for (const n of todos) { const m = ya.get(n.id); if (m && !m.pendiente && !subDe(m) && subDe(n)) { m.cat = n.cat; m.sub = n.sub; if (!m.tag) m.tag = n.tag; puestos++; } }
+      for (const n of todos) { const m = ya.get(n.id); if (m && falta(m) && !falta(n)) { m.cat = n.cat; m.sub = n.sub; if (!m.tag) m.tag = n.tag; if (!m.concepto) m.concepto = n.concepto; m.pendiente = false; puestos++; } }
       E.movs.push(...nuevos); guardar(); pintar(); aviso(nuevos.length || puestos ? [nuevos.length ? `${nuevos.length} añadidos` : '', puestos ? `${puestos} clasificados` : ''].filter(Boolean).join(' · ') : 'Esos movimientos ya estaban'); }).catch(() => aviso('Ese archivo no es válido'));
   }
   if (e.target.id === 'fichero' && e.target.files[0]) {
