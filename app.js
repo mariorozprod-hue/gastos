@@ -40,34 +40,52 @@ function aCentimos(v) {
 const aTexto = (c) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
 
 /* ---------- Estado ---------- */
+const slug = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
+const S = (t) => t.split('|').map((nombre) => ({ id: slug(nombre), nombre }));
 const CATS_BASE = [
-  { id: 'super', nombre: 'Supermercado', icono: '🛒' }, { id: 'restaurantes', nombre: 'Restaurantes', icono: '🍽️' },
-  { id: 'transporte', nombre: 'Transporte', icono: '🚇' }, { id: 'casa', nombre: 'Casa', icono: '🏠' },
-  { id: 'ocio', nombre: 'Ocio', icono: '🎬' }, { id: 'compras', nombre: 'Compras', icono: '🛍️' },
-  { id: 'salud', nombre: 'Salud', icono: '💊' }, { id: 'suscripciones', nombre: 'Suscripciones', icono: '🔁' },
-  { id: 'viajes', nombre: 'Viajes', icono: '✈️' }, { id: 'otros', nombre: 'Otros', icono: '📦' },
-  { id: 'ingresos', nombre: 'Ingresos', icono: '💶', ingreso: true },
+  { id: 'bares', nombre: 'Bares y restaurantes', icono: '🍽️', subs: S('Cafés|Desayunos|Meriendas|Pintxos|Comidas|Cenas|Vinos|Comida rápida') },
+  { id: 'ocio', nombre: 'Ocio y fiesta', icono: '🎉', subs: S('Copas|Discotecas|Conciertos y entradas|Cine|Cultura|Juegos y bolos|Vaper') },
+  { id: 'vida', nombre: 'Vida diaria', icono: '🛒', subs: S('Supermercado|Peluquería|Lentillas|Compras Amazon|Cafés oficina') },
+  { id: 'coche', nombre: 'Coche y ciudad', icono: '🚗', subs: S('Gasolina|Aparcamiento|Zona naranja|Peajes|Taller|Seguro|Multas|Transporte público|Taxi y Uber') },
+  { id: 'viajes', nombre: 'Viajes', icono: '✈️', subs: S('Avión|Tren|Bus|Hotel|Metro|Vacaciones') },
+  { id: 'salud', nombre: 'Salud y deporte', icono: '💪', subs: S('Gimnasio|Fútbol|Dentista|Farmacia|Médico') },
+  { id: 'suscripciones', nombre: 'Suscripciones', icono: '🔁', subs: S('Música y vídeo|Software|IA|Nube y web|Otras') },
+  { id: 'personal', nombre: 'Personal', icono: '🛍️', subs: S('Ropa|Complementos|Libros|Formación|Pesca|Fotografía|Violín|Material de rodaje') },
+  { id: 'regalos', nombre: 'Regalos', icono: '🎁', subs: S('Regalos|Bodas') },
+  { id: 'casa', nombre: 'Casa', icono: '🏠', subs: S('Alquiler o hipoteca|Suministros|Seguro|Reparaciones') },
+  { id: 'impuestos', nombre: 'Impuestos y banco', icono: '🧾', subs: S('IRPF|IVA|Comisiones') },
+  { id: 'otros', nombre: 'Otros', icono: '📦', subs: S('Varios') },
+  { id: 'ingresos', nombre: 'Ingresos', icono: '💶', ingreso: true, subs: [] },
 ];
-const nuevoEstado = () => ({ v: 1, movs: [], cats: structuredClone(CATS_BASE), presupuesto: 0, fijos: [], reglas: {} });
+const ETQS_BASE = S('Madrid|Reichel|Trabajo|Familia');
+// Categorías de la primera versión que cambian de nombre
+const VIEJAS = { super: 'vida', restaurantes: 'bares', transporte: 'coche', compras: 'personal' };
+const nuevoEstado = () => ({ v: 2, movs: [], cats: structuredClone(CATS_BASE), etqs: structuredClone(ETQS_BASE), presupuesto: 0, fijos: [], reglas: {} });
 // Limpia datos que vienen de fuera (copia importada o servidor) antes de usarlos
 function sanear(d) {
   const idOk = (x) => String(x ?? '').replace(/[^\w-]/g, '').slice(0, 40), txt = (x, n = 120) => String(x ?? '').slice(0, n);
   const num = (x) => (Number.isFinite(+x) ? Math.max(0, Math.round(+x)) : 0), fechaOk = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : hoy());
   const e = nuevoEstado();
-  if (Array.isArray(d.cats) && d.cats.length) e.cats = d.cats.map((c) => ({ id: idOk(c.id), nombre: txt(c.nombre, 40), icono: txt(c.icono, 8), ...(c.ingreso ? { ingreso: true } : {}) })).filter((c) => c.id);
-  e.movs = (Array.isArray(d.movs) ? d.movs : []).map((m) => ({ id: idOk(m.id) || 'm' + uid(), tipo: m.tipo === 'ingreso' ? 'ingreso' : 'gasto', importe: num(m.importe), concepto: txt(m.concepto), cat: idOk(m.cat),
+  const lista = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).map((x) => ({ id: idOk(x.id), nombre: txt(x.nombre, 40) })).filter((x) => x.id && x.nombre);
+  const catOk = (x) => VIEJAS[idOk(x)] || idOk(x);
+  if (+d.v >= 2 && Array.isArray(d.cats) && d.cats.length) e.cats = d.cats.map((c) => ({ id: idOk(c.id), nombre: txt(c.nombre, 40), icono: txt(c.icono, 8), ...(c.ingreso ? { ingreso: true } : {}), subs: c.ingreso ? [] : lista(c.subs, 60) })).filter((c) => c.id);
+  else for (const c of Array.isArray(d.cats) ? d.cats : []) { // versión anterior: se conservan solo las categorías creadas a mano
+    const id = idOk(c.id); if (id && !VIEJAS[id] && !e.cats.some((x) => x.id === id)) e.cats.splice(e.cats.length - 1, 0, { id, nombre: txt(c.nombre, 40), icono: txt(c.icono, 8), subs: [{ id: 'general', nombre: 'General' }] });
+  }
+  if (Array.isArray(d.etqs)) e.etqs = lista(d.etqs, 30);
+  e.movs = (Array.isArray(d.movs) ? d.movs : []).map((m) => ({ id: idOk(m.id) || 'm' + uid(), tipo: m.tipo === 'ingreso' ? 'ingreso' : 'gasto', importe: num(m.importe), concepto: txt(m.concepto), cat: catOk(m.cat), sub: idOk(m.sub) || (m.cat === 'super' ? 'supermercado' : ''), tag: idOk(m.tag),
     fecha: fechaOk(m.fecha), comercio: txt(m.comercio), tarjeta: txt(m.tarjeta, 60), origen: idOk(m.origen) || 'manual', pendiente: !!m.pendiente, nota: txt(m.nota, 300), ts: num(m.ts),
     ...(m.reparto && (m.reparto.t === 'pct' || m.reparto.t === 'imp') && Number.isFinite(+m.reparto.v) ? { reparto: { t: m.reparto.t, v: m.reparto.t === 'pct' ? Math.min(100, Math.max(0, +m.reparto.v)) : num(m.reparto.v) } } : {}),
     ...(Array.isArray(m.devs) && m.devs.length ? { devs: m.devs.slice(0, 50).map((d) => ({ id: idOk(d.id) || 'd' + uid(), nombre: txt(d.nombre, 60), importe: num(d.importe), fecha: fechaOk(d.fecha) })) } : {}) }));
-  e.fijos = (Array.isArray(d.fijos) ? d.fijos : []).map((f) => ({ id: idOk(f.id) || 'x' + uid(), concepto: txt(f.concepto), importe: num(f.importe), cat: idOk(f.cat), dia: Math.min(31, Math.max(1, num(f.dia) || 1)), ultimo: /^\d{4}-\d{2}$/.test(f.ultimo) ? f.ultimo : hoy().slice(0, 7) }));
+  e.fijos = (Array.isArray(d.fijos) ? d.fijos : []).map((f) => ({ id: idOk(f.id) || 'x' + uid(), concepto: txt(f.concepto), importe: num(f.importe), cat: catOk(f.cat), sub: idOk(f.sub), dia: Math.min(31, Math.max(1, num(f.dia) || 1)), ultimo: /^\d{4}-\d{2}$/.test(f.ultimo) ? f.ultimo : hoy().slice(0, 7) }));
   e.presupuesto = num(d.presupuesto);
-  for (const [k, r] of Object.entries(d.reglas && typeof d.reglas === 'object' ? d.reglas : {}).slice(0, 2000)) e.reglas[txt(k)] = { concepto: txt(r?.concepto), cat: idOk(r?.cat) };
+  for (const [k, r] of Object.entries(d.reglas && typeof d.reglas === 'object' ? d.reglas : {}).slice(0, 2000)) e.reglas[txt(k)] = { concepto: txt(r?.concepto), cat: catOk(r?.cat), sub: idOk(r?.sub), tag: idOk(r?.tag) };
   return e;
 }
 let E = nuevoEstado();
 let meta = { rev: 0, sucio: false, token: '' };
 let servidor = false;
-const ui = { rango: 'mes', anio: new Date().getFullYear(), mes: new Date().getMonth() + 1, busca: '', cat: '', limite: 200 };
+const ui = { rango: 'mes', anio: new Date().getFullYear(), mes: new Date().getMonth() + 1, busca: '', cat: '', sub: '', abre: '', limite: 200 };
 
 function cargarMeta() { try { Object.assign(meta, JSON.parse(localStorage.getItem(CLAVE_META)) || {}); } catch {} }
 function cargarLocal() {
@@ -194,7 +212,8 @@ function movDeWallet(p) {
   // Si el atajo ya trae el concepto, la categoría sale de la última vez que se usó
   const k = (p.concepto || '').trim().toLowerCase();
   const previo = k && [...E.movs].reverse().find((x) => x.cat && (x.concepto || '').toLowerCase() === k);
-  return { id: p.id || 'w' + uid(), tipo: 'gasto', importe: p.importe, concepto: p.concepto || regla.concepto || '', cat: p.categoria || (previo && previo.cat) || regla.cat || '',
+  const o = p.categoria ? { cat: p.categoria } : previo || regla;
+  return { id: p.id || 'w' + uid(), tipo: 'gasto', importe: p.importe, concepto: p.concepto || regla.concepto || '', cat: o.cat || '', sub: o.sub || '', tag: o.tag || '',
     fecha: iso(d), comercio: p.comercio || '', tarjeta: p.tarjeta || '', origen: 'wallet', pendiente: !p.concepto, nota: '', ts: d.getTime() };
 }
 // El atajo del móvil abre la app con ?importe=12,50&comercio=Mercadona
@@ -227,7 +246,16 @@ function pagoEnUrl() {
 }
 
 /* ---------- Consultas ---------- */
-const cat = (id) => E.cats.find((c) => c.id === id) || { id: '', nombre: 'Sin clasificar', icono: '❔' };
+const cat = (id) => E.cats.find((c) => c.id === id) || { id: '', nombre: 'Sin clasificar', icono: '❔', subs: [] };
+const subDe = (m) => (cat(m.cat).subs || []).find((s) => s.id === m.sub) || null;
+const etq = (id) => E.etqs.find((t) => t.id === id) || null;
+// Todo gasto tiene que caer en una subcategoría: si no, queda por clasificar
+const falta = (m) => m.pendiente || (m.tipo === 'gasto' && !subDe(m));
+function nuevaSub(c, nombre) {
+  nombre = nombre.trim().slice(0, 40); const ya = c.subs.find((s) => s.nombre.toLowerCase() === nombre.toLowerCase()); if (ya) return ya.id;
+  let id = slug(nombre) || 's' + uid(); while (c.subs.some((s) => s.id === id)) id += '2';
+  c.subs.push({ id, nombre }); return id;
+}
 const gastos = (desde, hasta) => E.movs.filter((m) => m.tipo === 'gasto' && m.fecha >= desde && m.fecha <= hasta);
 const ingresos = (desde, hasta) => E.movs.filter((m) => m.tipo === 'ingreso' && m.fecha >= desde && m.fecha <= hasta);
 // Gasto real: lo pagado, menos lo que te devuelven, o solo tu parte si el gasto es compartido
@@ -241,7 +269,7 @@ function coste(m) {
 const teDeben = (m) => { const p = m.tipo === 'gasto' ? parteDe(m) : null; return p === null ? 0 : Math.max(0, m.importe - p - devuelto(m)); };
 const suma = (l) => l.reduce((a, m) => a + coste(m), 0);
 const limitesMes = (a, m) => [`${claveMes(a, m)}-01`, `${claveMes(a, m)}-${p2(diasMes(a, m))}`];
-const pendientes = () => E.movs.filter((m) => m.pendiente).sort((a, b) => b.ts - a.ts);
+const pendientes = () => E.movs.filter(falta).sort((a, b) => (b.fecha === a.fecha ? b.ts - a.ts : b.fecha > a.fecha ? 1 : -1));
 function desglose(lista) {
   const g = new Map();
   for (const m of lista) { const x = g.get(m.cat) || { id: m.cat, total: 0, n: 0 }; x.total += coste(m); x.n++; g.set(m.cat, x); }
@@ -266,7 +294,7 @@ function aplicarFijos() {
       if (a > aH || (a === aH && m > mH)) break;
       const dia = Math.min(f.dia, diasMes(a, m));
       if (a === aH && m === mH && dia > ahora.getDate()) break;
-      E.movs.push({ id: 'f' + uid(), tipo: 'gasto', importe: f.importe, concepto: f.concepto, cat: f.cat, fecha: `${claveMes(a, m)}-${p2(dia)}`, origen: 'fijo', nota: '', ts: Date.now() });
+      E.movs.push({ id: 'f' + uid(), tipo: 'gasto', importe: f.importe, concepto: f.concepto, cat: f.cat, sub: f.sub || '', tag: '', fecha: `${claveMes(a, m)}-${p2(dia)}`, origen: 'fijo', nota: '', ts: Date.now() });
       f.ultimo = claveMes(a, m); cambio = true;
     }
   }
@@ -278,18 +306,28 @@ function filaMov(m) {
   const c = cat(m.cat), ing = m.tipo === 'ingreso';
   const titulo = m.concepto || m.comercio || 'Pago';
   const real = coste(m), deben = teDeben(m);
-  const sub = [c.nombre, m.concepto && m.comercio ? m.comercio : '', m.origen === 'wallet' ? 'Wallet' : m.origen === 'fijo' ? 'Fijo' : '', deben ? `te deben ${eur(deben)}` : ''].filter(Boolean).join(' · ');
-  return `<button class="fila ${m.pendiente ? 'pend' : ''}" data-acc="editar" data-id="${m.id}">
+  const sc = subDe(m), tg = etq(m.tag);
+  const sub = [sc ? sc.nombre : c.nombre, tg ? '#' + tg.nombre : '', m.concepto && m.comercio ? m.comercio : '', m.origen === 'wallet' ? 'Wallet' : m.origen === 'fijo' ? 'Fijo' : '', deben ? `te deben ${eur(deben)}` : ''].filter(Boolean).join(' · ');
+  return `<button class="fila ${falta(m) ? 'pend' : ''}" data-acc="editar" data-id="${m.id}">
     <span class="ico">${esc(c.icono)}</span>
     <span class="gr"><div class="t">${esc(titulo)}</div><div class="s">${esc(sub)}</div></span>
     <span class="imp num ${ing ? 'ing' : ''}">${ing ? '+' : ''}${eur(real)}${real !== m.importe ? `<small>de ${eur(m.importe)}</small>` : ''}</span></button>`;
 }
 function filasDesglose(lista, total) {
   const d = desglose(lista), max = d[0]?.total || 1;
-  return d.map((x) => { const c = cat(x.id); return `<button class="fila" data-acc="vercat" data-id="${x.id}">
+  return d.map((x) => { const c = cat(x.id), k = c.id || '?', ab = ui.abre === k && c.id;
+    let h = `<button class="fila" data-acc="${c.id ? 'abrecat' : 'vercat'}" data-id="${k}" ${c.id ? `aria-expanded="${!!ab}"` : ''}>
     <span class="ico">${esc(c.icono)}</span>
     <span class="gr"><div class="t">${esc(c.nombre)}</div><div class="s">${x.n} ${x.n === 1 ? 'movimiento' : 'movimientos'}</div><div class="barrita"><b style="width:${(x.total / max) * 100}%"></b></div></span>
-    <span class="imp num">${eur(x.total)}<small>${pct((x.total / (total || 1)) * 100)}</small></span></button>`; }).join('');
+    <span class="imp num">${eur(x.total)}<small>${pct((x.total / (total || 1)) * 100)}</small></span></button>`;
+    if (ab) {
+      const g = new Map();
+      for (const m of lista) if (m.cat === x.id) { const s = subDe(m), o = g.get(s ? s.id : '?') || { nombre: s ? s.nombre : 'Sin subcategoría', total: 0, n: 0 }; o.total += coste(m); o.n++; g.set(s ? s.id : '?', o); }
+      h += [...g.entries()].sort((a, b) => b[1].total - a[1].total).map(([id, o]) => `<button class="fila subf" data-acc="vercat" data-id="${k}" data-sub="${id}">
+        <span class="gr"><div class="t">${esc(o.nombre)}</div><div class="s">${o.n} ${o.n === 1 ? 'movimiento' : 'movimientos'}</div></span>
+        <span class="imp num">${eur(o.total)}<small>${pct((o.total / (x.total || 1)) * 100)}</small></span></button>`).join('');
+    }
+    return h; }).join('');
 }
 function variacion(actual, previo, etiqueta) {
   if (!previo) return `<span>Sin datos de ${etiqueta} para comparar</span>`;
@@ -355,7 +393,7 @@ function vistaInicio() {
     <div id="grafica" role="img" aria-label="Gasto acumulado: ${eur(total)}">${svgLinea(g)}</div>
     <div class="leyenda">${g.comp ? `<span><i></i>${nombreMes(new Date().getMonth() + 1)}</span><span><i class="c"></i>${g.compNombre}</span>` : ''}${ui.rango === 'mes' && E.presupuesto && E.presupuesto <= g.max ? '<span><i class="t"></i>Presupuesto</span>' : ''}</div>
     <div class="rangos">${rangos.map(([k, t]) => `<button class="${ui.rango === k ? 'on' : ''}" data-acc="rango" data-id="${k}">${t}</button>`).join('')}</div>
-    ${pen.length ? `<button class="tarjeta toca" data-acc="pendientes"><span class="punto-aviso"></span><span class="gr"><b>${pen.length === 1 ? '1 pago sin concepto' : pen.length + ' pagos sin concepto'}</b><small>${eur(suma(pen))} del wallet por clasificar</small></span><span class="flecha">›</span></button>` : ''}
+    ${pen.length ? `<button class="tarjeta toca" data-acc="pendientes"><span class="punto-aviso"></span><span class="gr"><b>${pen.length === 1 ? '1 movimiento por clasificar' : pen.length + ' movimientos por clasificar'}</b><small>${eur(suma(pen))} sin concepto o sin subcategoría</small></span><span class="flecha">›</span></button>` : ''}
     ${(() => { const d = E.movs.reduce((a, m) => a + teDeben(m), 0); return d ? `<button class="tarjeta toca" data-acc="filtro" data-id="$" data-ir="1"><span class="gr"><b>Te deben ${eur(d)}</b><small>Gastos compartidos pendientes de que te devuelvan</small></span><span class="flecha">›</span></button>` : ''; })()}
     ${presu}
     ${!servidor && E.movs.some((m) => m.origen !== 'ejemplo') && Date.now() - (meta.copia || 0) > 14 * 864e5 ? `<button class="tarjeta toca" data-acc="exportar"><span class="gr"><b>Guarda una copia de seguridad</b><small>Los datos solo están en este móvil. ${meta.copia ? 'Última copia hace ' + Math.floor((Date.now() - meta.copia) / 864e5) + ' días.' : 'Aún no has hecho ninguna.'}</small></span><span class="flecha">›</span></button>` : ''}
@@ -384,8 +422,8 @@ function activarGrafica() {
 /* ---------- Movimientos ---------- */
 function listaMovs() {
   const q = ui.busca.trim().toLowerCase();
-  let l = E.movs.filter((m) => (ui.cat === '' || (ui.cat === '?' ? m.pendiente || !m.cat : ui.cat === '$' ? teDeben(m) > 0 : m.cat === ui.cat)) &&
-    (!q || `${m.concepto} ${m.comercio} ${m.nota} ${cat(m.cat).nombre}`.toLowerCase().includes(q)));
+  const pasa = (m) => ui.cat === '' || (ui.cat === '?' ? falta(m) : ui.cat === '$' ? teDeben(m) > 0 : ui.cat[0] === '#' ? m.tag === ui.cat.slice(1) : m.cat === ui.cat && (!ui.sub || (ui.sub === '?' ? !subDe(m) : m.sub === ui.sub)));
+  let l = E.movs.filter((m) => pasa(m) && (!q || `${m.concepto} ${m.comercio} ${m.nota} ${cat(m.cat).nombre} ${subDe(m)?.nombre || ''} ${etq(m.tag)?.nombre || ''}`.toLowerCase().includes(q)));
   l.sort((a, b) => (b.fecha === a.fecha ? b.ts - a.ts : b.fecha > a.fecha ? 1 : -1));
   if (!l.length) return '<div class="vacio">No hay movimientos que coincidan.</div>';
   const totalMes = new Map(), totalDia = new Map();
@@ -401,12 +439,17 @@ function listaMovs() {
 }
 function chipsFiltro() {
   const usadas = new Set(E.movs.map((m) => m.cat));
-  return [['', 'Todas'], ...(pendientes().length ? [['?', 'Sin clasificar']] : []), ...(E.movs.some((m) => teDeben(m) > 0) ? [['$', 'Te deben']] : []), ...E.cats.filter((c) => usadas.has(c.id)).map((c) => [c.id, `${esc(c.icono)} ${c.nombre}`])]
+  return [['', 'Todas'], ...(pendientes().length ? [['?', 'Sin clasificar']] : []), ...(E.movs.some((m) => teDeben(m) > 0) ? [['$', 'Te deben']] : []), ...E.cats.filter((c) => usadas.has(c.id)).map((c) => [c.id, `${c.icono} ${c.nombre}`]), ...E.etqs.filter((t) => E.movs.some((m) => m.tag === t.id)).map((t) => ['#' + t.id, '#' + t.nombre])]
     .map(([id, t]) => `<button class="chip ${ui.cat === id ? 'on' : ''}" data-acc="filtro" data-id="${id}">${esc(t)}</button>`).join('');
+}
+function chipsSub() {
+  const c = cat(ui.cat); if (!c.id || !c.subs.length) return '';
+  const usadas = new Set(E.movs.filter((m) => m.cat === c.id).map((m) => m.sub));
+  return `<div class="chips">${c.subs.filter((s) => usadas.has(s.id)).map((s) => `<button class="chip peq ${ui.sub === s.id ? 'on' : ''}" data-acc="subf" data-id="${s.id}">${esc(s.nombre)}</button>`).join('')}</div>`;
 }
 const vistaMovimientos = () => `<h1>Movimientos</h1>
   <input class="campo" id="busca" type="search" placeholder="Buscar concepto, comercio, categoría" value="${esc(ui.busca)}" autocomplete="off">
-  <div class="chips">${chipsFiltro()}</div><div id="lista">${listaMovs()}</div>`;
+  <div class="chips">${chipsFiltro()}</div>${chipsSub()}<div id="lista">${listaMovs()}</div>`;
 
 /* ---------- Análisis ---------- */
 function vistaAnalisis() {
@@ -436,6 +479,8 @@ function vistaAnalisis() {
     <div><span>Media diaria</span><b class="num">${eur(gMes / diasTrans)}</b></div><div><span>Día más caro</span><b class="num">${peor ? eur0(peor[1]) : '—'}</b>${peor ? `<span>${fmtDia.format(deIso(peor[0]))}</span>` : ''}</div>
   </div>
   <h2>Categorías del mes</h2>${filasDesglose(lista, gMes) || '<p class="sub">Sin gastos este mes.</p>'}
+  ${(() => { const t = E.etqs.map((e) => ({ e, l: lista.filter((x) => x.tag === e.id) })).filter((x) => x.l.length).sort((x, y) => suma(y.l) - suma(x.l));
+    return t.length ? `<h2>Etiquetas del mes</h2>${t.map(({ e, l }) => `<button class="fila" data-acc="filtro" data-id="#${e.id}" data-ir="1"><span class="ico">🏷️</span><span class="gr"><div class="t">${esc(e.nombre)}</div><div class="s">${l.length} ${l.length === 1 ? 'movimiento' : 'movimientos'}</div></span><span class="imp num">${eur(suma(l))}<small>${pct((suma(l) / (gMes || 1)) * 100)}</small></span></button>`).join('')}` : ''; })()}
   ${top.length ? `<h2>En qué se fue más</h2>${top.map(([k, o]) => `<div class="fila"><span class="ico">${esc(cat(o.cat).icono)}</span><span class="gr"><div class="t">${esc(k)}</div><div class="s">${o.n} ${o.n === 1 ? 'vez' : 'veces'}</div></span><span class="imp num">${eur(o.total)}</span></div>`).join('')}` : ''}
   <h2>Categorías del año</h2>${filasDesglose(listaAnio, gAnio) || '<p class="sub">Sin gastos este año.</p>'}`;
 }
@@ -457,7 +502,9 @@ function vistaAjustes() {
   <h2>Gastos fijos <button data-acc="fijo" data-id="">Añadir</button></h2>
   ${E.fijos.map((f) => `<button class="fila" data-acc="fijo" data-id="${f.id}"><span class="ico">${esc(cat(f.cat).icono)}</span><span class="gr"><div class="t">${esc(f.concepto)}</div><div class="s">Cada día ${f.dia}</div></span><span class="imp num">${eur(f.importe)}</span></button>`).join('') || '<p class="sub">Alquiler, suscripciones… se apuntan solos cada mes.</p>'}
   <h2>Categorías <button data-acc="cat" data-id="">Añadir</button></h2>
-  ${E.cats.map((c) => `<button class="fila" data-acc="cat" data-id="${c.id}"><span class="ico">${esc(c.icono)}</span><span class="gr"><div class="t">${esc(c.nombre)}</div></span><span class="flecha">›</span></button>`).join('')}
+  ${E.cats.map((c) => `<button class="fila" data-acc="cat" data-id="${c.id}"><span class="ico">${esc(c.icono)}</span><span class="gr"><div class="t">${esc(c.nombre)}</div><div class="s">${esc(c.subs.map((x) => x.nombre).join(', '))}</div></span><span class="flecha">›</span></button>`).join('')}
+  <h2>Etiquetas <button data-acc="etq" data-id="">Añadir</button></h2>
+  ${E.etqs.map((t) => `<button class="fila" data-acc="etq" data-id="${t.id}"><span class="ico">🏷️</span><span class="gr"><div class="t">${esc(t.nombre)}</div></span><span class="flecha">›</span></button>`).join('') || '<p class="sub">Opcionales: para ver cuánto se va en un viaje, con una persona…</p>'}
   <h2>Datos</h2>
   <button class="boton sec" data-acc="exportar">Exportar copia de seguridad</button>
   <button class="boton sec" style="margin-top:10px" data-acc="csv">Exportar a CSV (Excel)</button>
@@ -478,7 +525,7 @@ const chipsCat = (sel, ingreso) => E.cats.filter((c) => !!c.ingreso === ingreso)
 function hojaMov(m, cola = false) {
   const nuevo = !m; m = m || { tipo: 'gasto', importe: 0, concepto: '', cat: '', fecha: hoy(), nota: '' };
   const wallet = m.pendiente;
-  let tipo = m.tipo, selCat = m.cat, tocada = !!m.cat;
+  let tipo = m.tipo, selCat = m.cat, selSub = m.sub || '', selTag = m.tag || '', tocada = !!m.cat;
   const conceptos = [...new Set(E.movs.map((x) => x.concepto).filter(Boolean))].slice(-200);
   abrirHoja(`<form id="fmov">
     <h3>${wallet ? '¿Qué concepto es?' : nuevo ? 'Nuevo movimiento' : 'Editar movimiento'}</h3>
@@ -487,7 +534,7 @@ function hojaMov(m, cola = false) {
     <div class="importe num"><input id="f-imp" inputmode="decimal" placeholder="0,00" value="${aTexto(m.importe)}" autocomplete="off" aria-label="Importe"><span>€</span></div>
     <input class="campo" id="f-con" placeholder="Concepto (p. ej. Compra semanal)" value="${esc(m.concepto)}" list="conceptos" autocomplete="off">
     <datalist id="conceptos">${conceptos.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-    <label>Categoría</label><div class="chips" id="f-cats"></div>
+    <label>Categoría</label><div class="chips" id="f-cats"></div><div id="f-subs"></div>
     <div class="dos"><div><label for="f-fec">Fecha</label><input class="campo" id="f-fec" type="date" value="${m.fecha}" max="2100-01-01"></div>
     <div><label for="f-not">Nota</label><input class="campo" id="f-not" placeholder="Opcional" value="${esc(m.nota)}"></div></div>
     <div id="f-rep"></div>
@@ -520,7 +567,14 @@ function hojaMov(m, cola = false) {
     resumen();
   };
   const anadirDev = () => { const di = aCentimos($('#d-imp')?.value || ''); if (!di) return false; devs.push({ id: 'd' + uid(), nombre: $('#d-nom').value.trim(), importe: di, fecha: hoy() }); return true; };
-  const pintarTipo = () => { $$('.seg button', hoja).forEach((b) => b.classList.toggle('on', b.dataset.tipo === tipo)); $('#f-cats').innerHTML = chipsCat(selCat, tipo === 'ingreso'); pintarRep(); };
+  const pintarSubs = () => {
+    const caja = $('#f-subs'); if (tipo !== 'gasto') { caja.innerHTML = ''; return; }
+    const c = E.cats.find((x) => x.id === selCat);
+    if (c && c.subs.length === 1) selSub = c.subs[0].id;
+    caja.innerHTML = `<label>Subcategoría</label>${c ? `<div class="chips">${c.subs.map((x) => `<button type="button" class="chip ${x.id === selSub ? 'on' : ''}" data-sub="${x.id}">${esc(x.nombre)}</button>`).join('')}<button type="button" class="chip nueva" data-sub="+">+ Nueva</button></div>` : '<p class="nota" style="margin:8px 0 0">Elige primero la categoría.</p>'}
+      ${E.etqs.length ? `<label>Etiqueta (opcional)</label><div class="chips">${E.etqs.map((x) => `<button type="button" class="chip ${x.id === selTag ? 'on' : ''}" data-tag="${x.id}">${esc(x.nombre)}</button>`).join('')}</div>` : ''}`;
+  };
+  const pintarTipo = () => { $$('.seg button', hoja).forEach((b) => b.classList.toggle('on', b.dataset.tipo === tipo)); $('#f-cats').innerHTML = chipsCat(selCat, tipo === 'ingreso'); pintarSubs(); pintarRep(); };
   pintarTipo(); ancho(); imp.addEventListener('input', ancho);
   hoja.oninput = (e) => { if (e.target.id === 'f-otro') { reparto = leerParte(e.target.value); resumen(); } if (e.target.id === 'f-imp') resumen(); };
   hoja.onclick = (e) => {
@@ -529,23 +583,29 @@ function hojaMov(m, cola = false) {
     if (pa) { const k = pa.dataset.parte; otro = k === 'otro'; reparto = k === 'todo' ? null : k === 'mitad' ? { t: 'pct', v: 50 } : k === 'tercio' ? { t: 'pct', v: 100 / 3 } : reparto; pintarRep(); if (otro) $('#f-otro').focus(); }
     if (qd) { devs.splice(+qd.dataset.qdev, 1); pintarRep(); }
     if (h?.dataset.h === 'adddev') { if (anadirDev()) pintarRep(); else aviso('Pon el importe devuelto'); }
-    if (t) { tipo = t.dataset.tipo; selCat = tipo === 'ingreso' ? 'ingresos' : ''; pintarTipo(); }
-    if (c) { selCat = c.dataset.cat; tocada = true; pintarTipo(); }
+    const sb = e.target.closest('[data-sub]'), tg = e.target.closest('[data-tag]');
+    if (t) { tipo = t.dataset.tipo; selCat = tipo === 'ingreso' ? 'ingresos' : ''; selSub = ''; pintarTipo(); }
+    if (c) { if (selCat !== c.dataset.cat) selSub = ''; selCat = c.dataset.cat; tocada = true; pintarTipo(); }
+    if (sb) { const cc = E.cats.find((x) => x.id === selCat);
+      if (sb.dataset.sub !== '+') selSub = sb.dataset.sub; else { const n = (prompt('Nombre de la nueva subcategoría') || '').trim(); if (n && cc) selSub = nuevaSub(cc, n); }
+      tocada = true; pintarSubs(); }
+    if (tg) { selTag = selTag === tg.dataset.tag ? '' : tg.dataset.tag; pintarSubs(); }
     if (h?.dataset.h === 'luego') { cerrarHoja(); pintar(); }
     if (h?.dataset.h === 'eliminar' && confirm('¿Eliminar este movimiento?')) { E.movs = E.movs.filter((x) => x.id !== m.id); guardar(); cerrarHoja(); pintar(); aviso('Eliminado'); }
   };
   // Si el concepto ya se usó antes, propone su categoría
-  con.addEventListener('input', () => { if (tocada) return; const k = con.value.trim().toLowerCase(); const ant = k && [...E.movs].reverse().find((x) => x.concepto.toLowerCase() === k && x.cat); if (ant) { selCat = ant.cat; pintarTipo(); } });
+  con.addEventListener('input', () => { if (tocada) return; const k = con.value.trim().toLowerCase(); const ant = k && [...E.movs].reverse().find((x) => x.concepto.toLowerCase() === k && x.cat); if (ant) { selCat = ant.cat; selSub = ant.sub || ''; selTag = ant.tag || selTag; pintarTipo(); } });
   $('#fmov').onsubmit = (e) => {
     e.preventDefault();
     const importe = aCentimos(imp.value);
     if (!importe) { imp.focus(); return aviso('Pon un importe'); }
     if (!con.value.trim() && !m.comercio) { con.focus(); return aviso('Pon un concepto'); }
-    Object.assign(m, { tipo, importe, concepto: con.value.trim(), cat: selCat || (tipo === 'ingreso' ? 'ingresos' : 'otros'), fecha: $('#f-fec').value || hoy(), nota: $('#f-not').value.trim(), pendiente: false });
+    if (tipo === 'gasto' && !subDe({ cat: selCat, sub: selSub })) return aviso(cat(selCat).id ? 'Elige la subcategoría' : 'Elige categoría y subcategoría');
+    Object.assign(m, { tipo, importe, concepto: con.value.trim(), cat: selCat || 'ingresos', sub: tipo === 'gasto' ? selSub : '', tag: selTag, fecha: $('#f-fec').value || hoy(), nota: $('#f-not').value.trim(), pendiente: false });
     delete m.reparto; delete m.devs;
     if (tipo === 'gasto') { anadirDev(); if (reparto) m.reparto = reparto; if (devs.length) m.devs = devs; }
     if (nuevo) { Object.assign(m, { id: 'm' + uid(), origen: 'manual', ts: Date.now() }); E.movs.push(m); }
-    if (m.comercio && m.concepto) E.reglas[claveRegla(m.comercio)] = { concepto: m.concepto, cat: m.cat };
+    if (m.comercio && m.concepto) E.reglas[claveRegla(m.comercio)] = { concepto: m.concepto, cat: m.cat, sub: m.sub, tag: m.tag };
     guardar(); cerrarHoja(); pintar(); aviso('Guardado');
     const sig = cola && pendientes()[0]; if (sig) setTimeout(() => hojaMov(sig, true), 250);
   };
@@ -573,29 +633,57 @@ function hojaDev(importe = 0) {
 }
 
 function hojaCat(c) {
-  const nuevo = !c; c = c || { nombre: '', icono: '🏷️' };
+  const nuevo = !c; c = c || { nombre: '', icono: '🏷️', subs: [] };
+  const subs = (c.subs || []).map((x) => ({ ...x }));
   abrirHoja(`<form id="fcat"><h3>${nuevo ? 'Nueva categoría' : 'Editar categoría'}</h3>
     <div class="dos" style="grid-template-columns:80px 1fr"><input class="campo" id="c-ico" value="${esc(c.icono)}" maxlength="4" style="text-align:center" aria-label="Icono"><input class="campo" id="c-nom" placeholder="Nombre" value="${esc(c.nombre)}"></div>
+    ${c.ingreso ? '' : `<label>Subcategorías</label><div id="c-subs"></div>
+    <div class="dos" style="grid-template-columns:1fr 104px;margin-top:8px"><input class="campo" id="c-nueva" placeholder="Nueva subcategoría" maxlength="40" autocomplete="off"><button type="button" class="boton sec" id="c-add">Añadir</button></div>`}
     <button class="boton">Guardar</button>${nuevo || c.id === 'otros' || c.id === 'ingresos' ? '' : '<button type="button" class="boton pel" id="c-del">Eliminar</button>'}</form>`);
+  const leer = () => $$('#c-subs input').forEach((i, n) => { if (i.value.trim()) subs[n].nombre = i.value.trim().slice(0, 40); });
+  const pintarSubs = () => { const caja = $('#c-subs'); if (caja) caja.innerHTML = subs.map((x, i) => `<div class="fila dev"><span class="gr"><input class="campo" value="${esc(x.nombre)}" maxlength="40" aria-label="Subcategoría"></span><button type="button" class="quita" data-qs="${i}" aria-label="Quitar ${esc(x.nombre)}">✕</button></div>`).join(''); };
+  const anadir = () => { const el = $('#c-nueva'), n = el ? el.value.trim() : ''; if (!n) return; leer(); nuevaSub({ subs }, n); el.value = ''; pintarSubs(); };
+  pintarSubs();
+  hoja.onclick = (e) => {
+    const q = e.target.closest('[data-qs]');
+    if (q) { leer(); subs.splice(+q.dataset.qs, 1); pintarSubs(); }
+    if (e.target.id === 'c-add') anadir();
+    if (e.target.id === 'c-del' && confirm(`¿Eliminar "${c.nombre}"? Sus movimientos pasarán a Otros.`)) {
+      const pasa = (x) => { if (x.cat === c.id) { x.cat = 'otros'; x.sub = 'varios'; } };
+      E.movs.forEach(pasa); E.fijos.forEach(pasa); E.cats = E.cats.filter((x) => x.id !== c.id); guardar(); cerrarHoja(); pintar();
+    }
+  };
   $('#fcat').onsubmit = (e) => { e.preventDefault(); const nombre = $('#c-nom').value.trim(); if (!nombre) return aviso('Pon un nombre');
-    Object.assign(c, { nombre, icono: $('#c-ico').value.trim() || '🏷️' }); if (nuevo) { c.id = 'c' + uid(); E.cats.splice(E.cats.length - 1, 0, c); } guardar(); cerrarHoja(); pintar(); };
-  const del = $('#c-del'); if (del) del.onclick = () => { if (!confirm(`¿Eliminar "${c.nombre}"? Sus movimientos pasarán a Otros.`)) return;
-    E.movs.forEach((m) => { if (m.cat === c.id) m.cat = 'otros'; }); E.fijos.forEach((f) => { if (f.cat === c.id) f.cat = 'otros'; }); E.cats = E.cats.filter((x) => x.id !== c.id); guardar(); cerrarHoja(); pintar(); };
+    anadir(); leer(); if (!c.ingreso && !subs.length) return aviso('Añade al menos una subcategoría');
+    Object.assign(c, { nombre, icono: $('#c-ico').value.trim() || '🏷️', subs }); if (nuevo) { c.id = 'c' + uid(); E.cats.splice(E.cats.length - 1, 0, c); } guardar(); cerrarHoja(); pintar(); };
+}
+
+function hojaEtq(t) {
+  const nuevo = !t; t = t || { nombre: '' };
+  abrirHoja(`<form id="fetq"><h3>${nuevo ? 'Nueva etiqueta' : 'Editar etiqueta'}</h3><p class="nota">Opcional en cada gasto. Sirve para cruzar categorías: un viaje, una persona, el trabajo…</p>
+    <input class="campo" id="t-nom" placeholder="Nombre" maxlength="40" value="${esc(t.nombre)}">
+    <button class="boton">Guardar</button>${nuevo ? '' : '<button type="button" class="boton pel" id="t-del">Eliminar</button>'}</form>`);
+  $('#fetq').onsubmit = (e) => { e.preventDefault(); const nombre = $('#t-nom').value.trim(); if (!nombre) return aviso('Pon un nombre');
+    t.nombre = nombre; if (nuevo) { t.id = 't' + uid(); E.etqs.push(t); } guardar(); cerrarHoja(); pintar(); };
+  const del = $('#t-del'); if (del) del.onclick = () => { if (!confirm(`¿Eliminar la etiqueta "${t.nombre}"? Los gastos se quedan, sin etiqueta.`)) return;
+    E.movs.forEach((m) => { if (m.tag === t.id) m.tag = ''; }); E.etqs = E.etqs.filter((x) => x.id !== t.id); guardar(); cerrarHoja(); pintar(); };
 }
 
 function hojaFijo(f) {
-  const nuevo = !f; f = f || { concepto: '', importe: 0, cat: 'casa', dia: 1 };
-  let selCat = f.cat;
+  const nuevo = !f; f = f || { concepto: '', importe: 0, cat: 'casa', sub: '', dia: 1 };
+  let selCat = f.cat, selSub = f.sub || '';
   abrirHoja(`<form id="ffij"><h3>${nuevo ? 'Nuevo gasto fijo' : 'Editar gasto fijo'}</h3><p class="nota">Se apunta solo cada mes el día que elijas.</p>
     <div class="importe num"><input id="x-imp" inputmode="decimal" placeholder="0,00" value="${aTexto(f.importe)}" style="width:5ch" aria-label="Importe"><span>€</span></div>
     <input class="campo" id="x-con" placeholder="Concepto (p. ej. Alquiler)" value="${esc(f.concepto)}">
-    <label>Categoría</label><div class="chips" id="x-cats"></div>
+    <label>Categoría</label><div class="chips" id="x-cats"></div><label>Subcategoría</label><div class="chips" id="x-subs"></div>
     <label for="x-dia">Día del mes</label><input class="campo" id="x-dia" type="number" min="1" max="31" value="${f.dia}">
     <button class="boton">Guardar</button>${nuevo ? '' : '<button type="button" class="boton pel" id="x-del">Eliminar</button>'}</form>`);
-  const pintarCats = () => { $('#x-cats').innerHTML = chipsCat(selCat, false); }; pintarCats();
-  $('#x-cats').onclick = (e) => { const c = e.target.closest('[data-cat]'); if (c) { selCat = c.dataset.cat; pintarCats(); } };
+  const pintarCats = () => { $('#x-cats').innerHTML = chipsCat(selCat, false); const c = cat(selCat); if (c.subs.length === 1) selSub = c.subs[0].id;
+    $('#x-subs').innerHTML = c.subs.map((x) => `<button type="button" class="chip ${x.id === selSub ? 'on' : ''}" data-sub="${x.id}">${esc(x.nombre)}</button>`).join(''); }; pintarCats();
+  hoja.onclick = (e) => { const c = e.target.closest('[data-cat]'), sb = e.target.closest('[data-sub]'); if (c) { if (selCat !== c.dataset.cat) selSub = ''; selCat = c.dataset.cat; pintarCats(); } if (sb) { selSub = sb.dataset.sub; pintarCats(); } };
   $('#ffij').onsubmit = (e) => { e.preventDefault(); const importe = aCentimos($('#x-imp').value), concepto = $('#x-con').value.trim(); if (!importe || !concepto) return aviso('Falta importe o concepto');
-    Object.assign(f, { importe, concepto, cat: selCat, dia: Math.max(1, Math.min(31, +$('#x-dia').value || 1)) });
+    if (!subDe({ cat: selCat, sub: selSub })) return aviso('Elige categoría y subcategoría');
+    Object.assign(f, { importe, concepto, cat: selCat, sub: selSub, dia: Math.max(1, Math.min(31, +$('#x-dia').value || 1)) });
     if (nuevo) { const d = new Date(), [a, m] = mesAnterior(d.getFullYear(), d.getMonth() + 1); f.id = 'x' + uid(); f.ultimo = claveMes(a, m); E.fijos.push(f); }
     guardar(); aplicarFijos(); cerrarHoja(); pintar(); };
   const del = $('#x-del'); if (del) del.onclick = () => { E.fijos = E.fijos.filter((x) => x.id !== f.id); guardar(); cerrarHoja(); pintar(); };
@@ -650,22 +738,23 @@ function descargar(nombre, texto, tipo) {
 }
 function exportarCsv() {
   const q = (t) => `"${String(t ?? '').replace(/"/g, '""')}"`;
-  const filas = [...E.movs].sort((a, b) => (a.fecha > b.fecha ? 1 : -1)).map((m) => [m.fecha, m.tipo, (coste(m) / 100).toFixed(2).replace('.', ','), (m.importe / 100).toFixed(2).replace('.', ','), (devuelto(m) / 100).toFixed(2).replace('.', ','), q(m.concepto), q(cat(m.cat).nombre), q(m.comercio), q(m.nota)].join(';'));
-  descargar(`gastos-${hoy()}.csv`, '﻿Fecha;Tipo;Gasto real;Pagado;Devuelto;Concepto;Categoría;Comercio;Nota\n' + filas.join('\n'), 'text/csv');
+  const filas = [...E.movs].sort((a, b) => (a.fecha > b.fecha ? 1 : -1)).map((m) => [m.fecha, m.tipo, (coste(m) / 100).toFixed(2).replace('.', ','), (m.importe / 100).toFixed(2).replace('.', ','), (devuelto(m) / 100).toFixed(2).replace('.', ','), q(m.concepto), q(cat(m.cat).nombre), q(subDe(m)?.nombre), q(etq(m.tag)?.nombre), q(m.comercio), q(m.nota)].join(';'));
+  descargar(`gastos-${hoy()}.csv`, '﻿Fecha;Tipo;Gasto real;Pagado;Devuelto;Concepto;Categoría;Subcategoría;Etiqueta;Comercio;Nota\n' + filas.join('\n'), 'text/csv');
 }
 function datosEjemplo() {
   let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const tipos = [['super', ['Mercadona', 'Lidl', 'Carrefour'], 'Compra', 1800, 7500, 0.42], ['restaurantes', ['La Tagliatella', 'Bar Manolo', 'Goiko'], 'Comer fuera', 900, 4500, 0.3],
-    ['transporte', ['Renfe', 'Repsol', 'Cabify'], 'Transporte', 500, 5500, 0.2], ['ocio', ['Cinesa', 'Ticketmaster'], 'Ocio', 800, 4000, 0.1], ['compras', ['Zara', 'Amazon', 'Decathlon'], 'Compras', 1500, 9000, 0.1], ['salud', ['Farmacia'], 'Farmacia', 400, 2500, 0.05]];
+  const tipos = [['vida', 'supermercado', ['Mercadona', 'Lidl', 'Carrefour'], 'Compra', 1800, 7500, 0.42], ['bares', 'comidas', ['La Tagliatella', 'Bar Manolo', 'Goiko'], 'Comer fuera', 900, 4500, 0.3],
+    ['coche', 'gasolina', ['Repsol', 'Cepsa'], 'Gasolina', 2500, 6500, 0.12], ['coche', 'aparcamiento', ['Telpark'], 'Parking', 300, 1500, 0.1], ['ocio', 'copas', ['Bar Central', 'La Terraza'], 'Copas', 800, 4000, 0.1],
+    ['personal', 'ropa', ['Zara', 'Decathlon'], 'Ropa', 1500, 9000, 0.08], ['salud', 'farmacia', ['Farmacia'], 'Farmacia', 400, 2500, 0.05]];
   const h = hoy(), movs = [];
   for (let d = masDias(h, -420); d <= h; d = masDias(d, 1)) {
     const dia = +d.slice(8);
-    for (const [c, tiendas, concepto, min, max, prob] of tipos) if (r() < prob) movs.push({ tipo: 'gasto', importe: Math.round(min + r() * (max - min)), concepto, cat: c, comercio: tiendas[Math.floor(r() * tiendas.length)], fecha: d, o: 'wallet' });
-    if (dia === 1) movs.push({ tipo: 'gasto', importe: 85000, concepto: 'Alquiler', cat: 'casa', fecha: d }, { tipo: 'ingreso', importe: 215000, concepto: 'Nómina', cat: 'ingresos', fecha: d });
-    if (dia === 5) movs.push({ tipo: 'gasto', importe: 1299, concepto: 'Spotify', cat: 'suscripciones', fecha: d }, { tipo: 'gasto', importe: Math.round(5500 + r() * 4000), concepto: 'Luz', cat: 'casa', fecha: d });
-    if (dia === 15 && r() < 0.25) movs.push({ tipo: 'gasto', importe: Math.round(12000 + r() * 30000), concepto: 'Escapada', cat: 'viajes', fecha: d });
+    for (const [c, sb, tiendas, concepto, min, max, prob] of tipos) if (r() < prob) movs.push({ tipo: 'gasto', importe: Math.round(min + r() * (max - min)), concepto, cat: c, sub: sb, comercio: tiendas[Math.floor(r() * tiendas.length)], fecha: d, o: 'wallet' });
+    if (dia === 1) movs.push({ tipo: 'gasto', importe: 85000, concepto: 'Alquiler', cat: 'casa', sub: 'alquiler-o-hipoteca', fecha: d }, { tipo: 'ingreso', importe: 215000, concepto: 'Nómina', cat: 'ingresos', fecha: d });
+    if (dia === 5) movs.push({ tipo: 'gasto', importe: 1299, concepto: 'Spotify', cat: 'suscripciones', sub: 'musica-y-video', fecha: d }, { tipo: 'gasto', importe: Math.round(5500 + r() * 4000), concepto: 'Luz', cat: 'casa', sub: 'suministros', fecha: d });
+    if (dia === 15 && r() < 0.25) movs.push({ tipo: 'gasto', importe: Math.round(12000 + r() * 30000), concepto: 'Escapada', cat: 'viajes', sub: 'vacaciones', tag: r() < 0.5 ? 'madrid' : '', fecha: d });
   }
-  movs.forEach((m, i) => E.movs.push({ nota: '', comercio: '', ...m, id: 'e' + i + uid(), origen: 'ejemplo', ts: deIso(m.fecha).getTime() + i }));
+  movs.forEach((m, i) => E.movs.push({ nota: '', comercio: '', sub: '', tag: '', ...m, id: 'e' + i + uid(), origen: 'ejemplo', ts: deIso(m.fecha).getTime() + i }));
   if (!E.presupuesto) E.presupuesto = 200000;
   guardar(); pintar(); aviso('Datos de ejemplo cargados');
 }
@@ -692,8 +781,11 @@ vista.addEventListener('click', (e) => {
     case 'rango': ui.rango = id; pintar(); break;
     case 'editar': { const m = E.movs.find((x) => x.id === id); if (m) hojaMov(m); break; }
     case 'pendientes': hojaMov(pendientes()[0], true); break;
-    case 'vercat': ui.cat = id; ui.busca = ''; location.hash = '#/movimientos'; if (tabActual() === 'movimientos') pintar(); break;
-    case 'filtro': ui.cat = id; ui.limite = 200; if (b.dataset.ir) location.hash = '#/movimientos'; pintar(); break;
+    case 'abrecat': ui.abre = ui.abre === id ? '' : id; { const y = scrollY; pintar(); scrollTo(0, y); } break;
+    case 'subf': ui.sub = ui.sub === id ? '' : id; ui.limite = 200; pintar(); break;
+    case 'etq': hojaEtq(E.etqs.find((x) => x.id === id)); break;
+    case 'vercat': ui.cat = id; ui.sub = b.dataset.sub || ''; ui.busca = ''; location.hash = '#/movimientos'; if (tabActual() === 'movimientos') pintar(); break;
+    case 'filtro': ui.cat = id; ui.sub = ''; ui.limite = 200; if (b.dataset.ir) location.hash = '#/movimientos'; pintar(); break;
     case 'masfilas': ui.limite += 300; $('#lista').innerHTML = listaMovs(); break;
     case 'anio': ui.anio += +id; pintar(); break;
     case 'mes': ui.mes = +id; { const y = scrollY; pintar(); scrollTo(0, y); } break;
@@ -719,8 +811,10 @@ vista.addEventListener('change', (e) => {
   if (e.target.id === 'presu') { E.presupuesto = aCentimos(e.target.value); guardar(); aviso(E.presupuesto ? 'Presupuesto guardado' : 'Sin presupuesto'); }
   if (e.target.id === 'fichero2' && e.target.files[0]) {
     e.target.files[0].text().then((t) => { const d = JSON.parse(t); if (!Array.isArray(d.movs)) throw 0;
-      const ya = new Set(E.movs.map((m) => m.id)), nuevos = sanear({ movs: d.movs }).movs.filter((m) => !ya.has(m.id));
-      E.movs.push(...nuevos); guardar(); pintar(); aviso(nuevos.length ? `${nuevos.length} movimientos añadidos` : 'Esos movimientos ya estaban'); }).catch(() => aviso('Ese archivo no es válido'));
+      const ya = new Map(E.movs.map((m) => [m.id, m])), todos = sanear({ movs: d.movs }).movs, nuevos = todos.filter((m) => !ya.has(m.id)); let puestos = 0;
+      // Los que ya estaban y siguen sin clasificar toman la categoría del archivo
+      for (const n of todos) { const m = ya.get(n.id); if (m && !m.pendiente && !subDe(m) && subDe(n)) { m.cat = n.cat; m.sub = n.sub; if (!m.tag) m.tag = n.tag; puestos++; } }
+      E.movs.push(...nuevos); guardar(); pintar(); aviso(nuevos.length || puestos ? [nuevos.length ? `${nuevos.length} añadidos` : '', puestos ? `${puestos} clasificados` : ''].filter(Boolean).join(' · ') : 'Esos movimientos ya estaban'); }).catch(() => aviso('Ese archivo no es válido'));
   }
   if (e.target.id === 'fichero' && e.target.files[0]) {
     e.target.files[0].text().then((t) => { const d = JSON.parse(t); if (!Array.isArray(d.movs)) throw 0;

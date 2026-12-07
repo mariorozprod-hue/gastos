@@ -62,7 +62,7 @@ h2 a, h2 button { font-size: 14px; font-weight: 500; color: var(--tenue); }
 .fila .imp { font-weight: 600; text-align: right; white-space: nowrap; }
 .fila .imp small { display: block; font-weight: 400; font-size: 13px; color: var(--tenue); }
 .imp.ing { color: var(--verde); }
-.pend .t::after { content: " ·  sin concepto"; color: var(--ambar); font-weight: 400; font-size: 13px; }
+.pend .t::after { content: " ·  por clasificar"; color: var(--ambar); font-weight: 400; font-size: 13px; }
 .barrita { height: 3px; border-radius: 3px; background: var(--sup2); margin-top: 7px; }
 .barrita b { display: block; height: 100%; border-radius: 3px; background: #fff; min-width: 3px; }
 
@@ -150,3 +150,12 @@ body.cerrado #vista, body.cerrado #barra { display: none; }
 .quita { width: 30px; height: 30px; border-radius: 50%; background: var(--sup2); color: var(--tenue); font-size: 13px; flex: none; }
 select.campo { appearance: none; -webkit-appearance: none; }
 .seg button { white-space: nowrap; }
+
+/* Subcategorías */
+.fila.subf { padding: 7px 0 7px 54px; }
+.fila.subf .t { font-weight: 500; font-size: 15px; }
+.fila[aria-expanded="true"] .t::after { content: " ▾"; color: var(--tenue); font-weight: 400; }
+.fila[aria-expanded="false"] .t::after { content: " ▸"; color: var(--tenue); font-weight: 400; }
+.chip.peq { padding: 6px 12px; font-size: 13px; }
+.chip.nueva { background: none !important; border: 1px dashed var(--linea); }
+.fila.dev .campo { margin: 0; }
