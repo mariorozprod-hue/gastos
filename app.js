@@ -67,14 +67,83 @@ let meta = { rev: 0, sucio: false, token: '' };
 let servidor = false;
 const ui = { rango: 'mes', anio: new Date().getFullYear(), mes: new Date().getMonth() + 1, busca: '', cat: '', limite: 200 };
 
+function cargarMeta() { try { Object.assign(meta, JSON.parse(localStorage.getItem(CLAVE_META)) || {}); } catch {} }
 function cargarLocal() {
   try { const e = JSON.parse(localStorage.getItem(CLAVE)); if (e && e.movs) E = sanear(e); } catch {}
-  try { Object.assign(meta, JSON.parse(localStorage.getItem(CLAVE_META)) || {}); } catch {}
 }
 const guardarMeta = () => localStorage.setItem(CLAVE_META, JSON.stringify(meta));
+
+/* ---------- PIN y cifrado ----------
+   Con PIN, los datos se guardan cifrados (AES-GCM) con una clave derivada del PIN (PBKDF2).
+   La clave solo existe en memoria mientras la app está desbloqueada. */
+const CLAVE_CIF = 'gastos.cifrado.v1', ITER = 600000;
+const hayCripto = !!(globalThis.crypto && crypto.subtle);
+let clave = null, sal = null, bloqueado = false, colaCif = Promise.resolve();
+function b64(buf) { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); }
+const deB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+async function derivar(pin, salt, iter = ITER) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function cifrar(texto) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, clave, new TextEncoder().encode(texto));
+  return JSON.stringify({ v: 1, it: ITER, sal: b64(sal), iv: b64(iv), datos: b64(c) });
+}
+// Lanza un error si el PIN no es correcto
+async function descifrar(pin) {
+  await colaCif;
+  const g = JSON.parse(localStorage.getItem(CLAVE_CIF)), s = deB64(g.sal), k = await derivar(pin, s, g.it || ITER);
+  const claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(g.iv) }, k, deB64(g.datos));
+  return { k, s, texto: new TextDecoder().decode(claro) };
+}
+async function ponerPin(pin) {
+  await colaCif;
+  sal = crypto.getRandomValues(new Uint8Array(16)); clave = await derivar(pin, sal);
+  localStorage.setItem(CLAVE_CIF, await cifrar(JSON.stringify(E))); localStorage.removeItem(CLAVE);
+}
+async function quitarPin() {
+  await colaCif; clave = null; sal = null;
+  localStorage.setItem(CLAVE, JSON.stringify(E)); localStorage.removeItem(CLAVE_CIF);
+}
+function guardarLocal() {
+  if (!clave) return localStorage.setItem(CLAVE, JSON.stringify(E));
+  const t = JSON.stringify(E);
+  colaCif = colaCif.then(async () => localStorage.setItem(CLAVE_CIF, await cifrar(t))).catch(() => {});
+}
+function pedirPin() {
+  return new Promise((listo) => {
+    bloqueado = true; document.body.classList.add('cerrado');
+    const c = $('#candado'); let pin = '', fallos = 0, ocupado = false;
+    c.hidden = false;
+    c.innerHTML = `<div class="c-caja"><img src="icono.svg" alt="" width="56" height="56"><p id="c-msg">Introduce tu PIN</p><div id="c-puntos" aria-live="polite"></div>
+      <div class="teclado">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button data-k="x" aria-label="Borrar">⌫</button><button data-k="0">0</button><button data-k="ok" class="ok">Entrar</button></div>
+      <button class="boton pel" data-k="olvido">He olvidado el PIN</button></div>`;
+    const msg = $('#c-msg'), puntos = () => { $('#c-puntos').textContent = '●'.repeat(pin.length); };
+    const salir = () => { document.removeEventListener('keydown', alTeclado); bloqueado = false; c.hidden = true; c.innerHTML = ''; document.body.classList.remove('cerrado'); listo(); };
+    const probar = async () => {
+      if (pin.length < 4) return; ocupado = true; msg.textContent = 'Comprobando…';
+      try { const r = await descifrar(pin); clave = r.k; sal = r.s; E = sanear(JSON.parse(r.texto)); salir(); }
+      catch { fallos++; pin = ''; puntos(); const espera = fallos >= 5 ? 30 : fallos >= 3 ? 5 : 0;
+        msg.textContent = espera ? `PIN incorrecto. Espera ${espera} s` : 'PIN incorrecto';
+        setTimeout(() => { ocupado = false; if (espera) msg.textContent = 'Introduce tu PIN'; }, espera * 1000); }
+    };
+    const tecla = (k) => {
+      if (ocupado) return;
+      if (k === 'ok') return probar();
+      if (k === 'olvido') { if (confirm('Sin el PIN no se pueden recuperar los datos. ¿Borrar todos los datos de este dispositivo y empezar de cero?')) { localStorage.removeItem(CLAVE_CIF); E = nuevoEstado(); salir(); } return; }
+      if (k === 'x') pin = pin.slice(0, -1); else if (pin.length < 12) pin += k;
+      puntos();
+    };
+    const alTeclado = (e) => { if (/^\d$/.test(e.key)) tecla(e.key); else if (e.key === 'Backspace') tecla('x'); else if (e.key === 'Enter') tecla('ok'); };
+    c.onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) tecla(b.dataset.k); };
+    document.addEventListener('keydown', alTeclado);
+  });
+}
+
 let tSubir;
 function guardar() {
-  localStorage.setItem(CLAVE, JSON.stringify(E));
+  guardarLocal();
   meta.sucio = true; guardarMeta();
   clearTimeout(tSubir); tSubir = setTimeout(subir, 500);
 }
@@ -96,14 +165,14 @@ async function subir() {
   try { const r = await api('estado', { method: 'PUT', body: { rev: meta.rev, estado: E, forzar: true } }); meta.rev = r.rev; meta.sucio = false; guardarMeta(); } catch {}
 }
 async function sincronizar() {
-  if (!location.protocol.startsWith('http')) return;
+  if (bloqueado || !location.protocol.startsWith('http')) return;
   try { const r = await fetch('api/ping'); servidor = r.ok && (await r.json()).servidor === true; } catch { servidor = false; }
   if (!servidor) return;
   try {
     const remoto = await api('estado');
     if (remoto.estado && !meta.sucio && remoto.rev !== meta.rev) {
       E = sanear(remoto.estado); meta.rev = remoto.rev;
-      localStorage.setItem(CLAVE, JSON.stringify(E)); guardarMeta(); pintar();
+      guardarLocal(); guardarMeta(); pintar();
     } else if (!remoto.estado || meta.sucio) { meta.sucio = true; await subir(); }
     const bandeja = await api('bandeja');
     if (bandeja.length) {
@@ -146,7 +215,7 @@ function pagoEnUrl() {
   d.importe = aCentimos(d.importe);
   if (!d.importe) return null;
   // Evita apuntar dos veces el mismo aviso si el navegador carga la página por duplicado
-  const huella = `${d.importe}|${d.comercio}`, ult = (localStorage.getItem('gastos.ultpago') || '').split('@');
+  const huella = String([...`${d.importe}|${d.comercio}`].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7)), ult = (localStorage.getItem('gastos.ultpago') || '').split('@');
   if (ult[0] === huella && Date.now() - +ult[1] < 10000) return null;
   localStorage.setItem('gastos.ultpago', huella + '@' + Date.now());
   const m = movDeWallet(d);
@@ -365,6 +434,11 @@ function vistaAjustes() {
   <div class="tarjeta" style="margin-top:0"><div class="entre"><span>${servidor ? 'Sincronizado con tu servidor' : 'Datos guardados solo en este dispositivo'}</span><span>${E.movs.length} mov.</span></div></div>
   <h2>Presupuesto mensual</h2>
   <input class="campo num" id="presu" inputmode="decimal" placeholder="Sin presupuesto" value="${aTexto(E.presupuesto)}">
+  <h2>Seguridad</h2>
+  ${!hayCripto ? '<p class="sub">El PIN solo está disponible cuando la app se abre por una dirección segura (https).</p>'
+    : clave ? `<div class="tarjeta" style="margin-top:0"><div class="entre"><span>🔒 Protegida con PIN</span><span>Datos cifrados</span></div></div>
+      <button class="boton sec" style="margin-top:10px" data-acc="bloquear">Bloquear ahora</button><button class="boton sec" style="margin-top:10px" data-acc="pin">Cambiar PIN</button><button class="boton pel" style="margin-top:10px" data-acc="quitarpin">Quitar PIN</button>`
+    : `<button class="tarjeta toca" style="margin-top:0" data-acc="pin"><span class="gr"><b>Proteger con PIN</b><small>Pide un PIN al abrir y cifra los datos guardados</small></span><span class="flecha">›</span></button>`}
   <h2>Wallet</h2>
   <button class="tarjeta toca" style="margin-top:0" data-acc="wallet"><span class="gr"><b>Conectar los pagos del móvil</b><small>Que cada pago con el wallet llegue aquí solo</small></span><span class="flecha">›</span></button>
   <h2>Gastos fijos <button data-acc="fijo" data-id="">Añadir</button></h2>
@@ -462,6 +536,28 @@ function hojaFijo(f) {
   const del = $('#x-del'); if (del) del.onclick = () => { E.fijos = E.fijos.filter((x) => x.id !== f.id); guardar(); cerrarHoja(); pintar(); };
 }
 
+function hojaPin(quitar) {
+  const campo = (id, texto) => `<input class="campo num" id="${id}" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" placeholder="${texto}">`;
+  abrirHoja(`<form id="fpin"><h3>${quitar ? 'Quitar PIN' : clave ? 'Cambiar PIN' : 'Proteger con PIN'}</h3>
+    <p class="nota">${quitar ? 'Los datos volverán a guardarse sin cifrar en este dispositivo.' : 'De 4 a 12 cifras. Los datos se cifran con él: si lo olvidas no se pueden recuperar, solo restaurar desde una copia de seguridad.'}</p>
+    ${clave ? campo('p-act', 'PIN actual') : ''}${quitar ? '' : campo('p-n1', 'PIN nuevo') + campo('p-n2', 'Repite el PIN nuevo')}
+    <button class="boton ${quitar ? 'sec' : ''}">${quitar ? 'Quitar PIN' : 'Guardar PIN'}</button></form>`);
+  let ocupado = false;
+  $('#fpin').onsubmit = async (e) => {
+    e.preventDefault(); if (ocupado) return;
+    const n1 = $('#p-n1')?.value || '', n2 = $('#p-n2')?.value || '';
+    if (!quitar && !/^\d{4,12}$/.test(n1)) return aviso('El PIN debe tener de 4 a 12 cifras');
+    if (!quitar && n1 !== n2) return aviso('Los dos PIN no coinciden');
+    ocupado = true;
+    try {
+      if (clave) { try { await descifrar($('#p-act').value); } catch { ocupado = false; return aviso('El PIN actual no es correcto'); } }
+      if (quitar) await quitarPin(); else await ponerPin(n1);
+      cerrarHoja(); pintar(); aviso(quitar ? 'PIN quitado' : 'PIN guardado');
+    } catch { ocupado = false; aviso('No se ha podido guardar el PIN'); }
+  };
+  setTimeout(() => $('#fpin input')?.focus(), 80);
+}
+
 function hojaWallet() {
   const base = location.origin + location.pathname;
   abrirHoja(`<h3>Conectar el wallet</h3><p class="nota">El móvil avisa a esta app en cuanto pagas. Se configura una sola vez.</p>
@@ -522,8 +618,8 @@ function pintar() {
 let tAviso;
 function aviso(t) { const el = $('#aviso'); el.textContent = t; el.hidden = false; clearTimeout(tAviso); tAviso = setTimeout(() => (el.hidden = true), 1800); }
 
-addEventListener('hashchange', () => { const p = pagoEnUrl(); pintar(); scrollTo(0, 0); if (p) hojaMov(p, true); });
-$('#mas').addEventListener('click', () => hojaMov(null));
+addEventListener('hashchange', () => { if (bloqueado) return; const p = pagoEnUrl(); pintar(); scrollTo(0, 0); if (p) hojaMov(p, true); });
+$('#mas').addEventListener('click', () => { if (!bloqueado) hojaMov(null); });
 vista.addEventListener('click', (e) => {
   const b = e.target.closest('[data-acc]'); if (!b) return;
   const id = b.dataset.id;
@@ -544,6 +640,9 @@ vista.addEventListener('click', (e) => {
     case 'importar': $('#fichero').click(); break;
     case 'ejemplo': datosEjemplo(); break;
     case 'quitarejemplo': E.movs = E.movs.filter((m) => m.origen !== 'ejemplo'); guardar(); pintar(); aviso('Datos de ejemplo quitados'); break;
+    case 'pin': hojaPin(false); break;
+    case 'quitarpin': hojaPin(true); break;
+    case 'bloquear': colaCif.then(() => location.reload()); break;
     case 'borrar': if (confirm('¿Borrar TODOS los movimientos, categorías y ajustes? No se puede deshacer.')) { E = nuevoEstado(); guardar(); pintar(); aviso('Todo borrado'); } break;
   }
 });
@@ -558,15 +657,28 @@ vista.addEventListener('change', (e) => {
       E = sanear(d); guardar(); pintar(); aviso('Copia importada'); }).catch(() => aviso('Ese archivo no es una copia válida'));
   }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { aplicarFijos(); sincronizar(); } });
+// Con PIN, la app se vuelve a bloquear tras un minuto en segundo plano
+let oculto = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { oculto = Date.now(); return; }
+  if (bloqueado) return;
+  if (clave && oculto && Date.now() - oculto > 60000) return colaCif.then(() => location.reload());
+  aplicarFijos(); sincronizar();
+});
 
 /* ---------- Arranque ---------- */
-cargarLocal();
-aplicarFijos();
-const pago = pagoEnUrl();
-pintar();
-if (pago) hojaMov(pago, true);
-sincronizar();
+(async () => {
+  cargarMeta();
+  if (localStorage.getItem(CLAVE_CIF)) {
+    if (!hayCripto) { vista.innerHTML = '<div class="vacio">Los datos están protegidos con PIN y este navegador no puede abrirlos desde esta dirección.</div>'; return; }
+    await pedirPin();
+  } else cargarLocal();
+  aplicarFijos();
+  const pago = pagoEnUrl();
+  pintar();
+  if (pago) hojaMov(pago, true);
+  sincronizar();
+})();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-setInterval(() => { if (!document.hidden && hoja.hidden) sincronizar(); }, 20000);
+setInterval(() => { if (!document.hidden && hoja.hidden && !bloqueado) sincronizar(); }, 20000);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});

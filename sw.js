@@ -1,5 +1,5 @@
 // Permite abrir la app sin conexión. Red primero; caché si no hay red.
-const CACHE = 'gastos-v1';
+const CACHE = 'gastos-v2';
 const BASE = ['./', 'index.html', 'app.js', 'estilos.css', 'icono.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
