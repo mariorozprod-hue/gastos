@@ -144,3 +144,9 @@ body.cerrado #vista, body.cerrado #barra { display: none; }
 .teclado button { height: 64px; border-radius: 99px; background: var(--sup); font-size: 24px; font-weight: 600; }
 .teclado button:active { background: var(--sup2); }
 .teclado .ok { background: #fff; color: #000; font-size: 16px; font-weight: 700; }
+
+/* Gastos compartidos y devoluciones */
+.fila.dev { padding: 8px 0; }
+.quita { width: 30px; height: 30px; border-radius: 50%; background: var(--sup2); color: var(--tenue); font-size: 13px; flex: none; }
+select.campo { appearance: none; -webkit-appearance: none; }
+.seg button { white-space: nowrap; }
