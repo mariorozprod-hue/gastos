@@ -74,10 +74,10 @@ function sanear(d) {
   }
   if (Array.isArray(d.etqs)) e.etqs = lista(d.etqs, 30);
   e.movs = (Array.isArray(d.movs) ? d.movs : []).map((m) => ({ id: idOk(m.id) || 'm' + uid(), tipo: m.tipo === 'ingreso' ? 'ingreso' : 'gasto', importe: num(m.importe), concepto: txt(m.concepto), cat: catOk(m.cat), sub: idOk(m.sub) || (m.cat === 'super' ? 'supermercado' : ''), tag: idOk(m.tag),
-    fecha: fechaOk(m.fecha), comercio: txt(m.comercio), tarjeta: txt(m.tarjeta, 60), origen: idOk(m.origen) || 'manual', pendiente: !!m.pendiente, nota: txt(m.nota, 300), ts: num(m.ts),
+    fecha: fechaOk(m.fecha), comercio: txt(m.comercio), tarjeta: txt(m.tarjeta, 60), origen: idOk(m.origen) || 'manual', pendiente: !!m.pendiente, nota: txt(m.nota, 300), ts: num(m.ts), ...(m.fijo ? { fijo: idOk(m.fijo) } : {}),
     ...(m.reparto && (m.reparto.t === 'pct' || m.reparto.t === 'imp') && Number.isFinite(+m.reparto.v) ? { reparto: { t: m.reparto.t, v: m.reparto.t === 'pct' ? Math.min(100, Math.max(0, +m.reparto.v)) : num(m.reparto.v) } } : {}),
     ...(Array.isArray(m.devs) && m.devs.length ? { devs: m.devs.slice(0, 50).map((d) => ({ id: idOk(d.id) || 'd' + uid(), nombre: txt(d.nombre, 60), importe: num(d.importe), fecha: fechaOk(d.fecha) })) } : {}) }));
-  e.fijos = (Array.isArray(d.fijos) ? d.fijos : []).map((f) => ({ id: idOk(f.id) || 'x' + uid(), concepto: txt(f.concepto), importe: num(f.importe), cat: catOk(f.cat), sub: idOk(f.sub), dia: Math.min(31, Math.max(1, num(f.dia) || 1)), ultimo: /^\d{4}-\d{2}$/.test(f.ultimo) ? f.ultimo : hoy().slice(0, 7) }));
+  e.fijos = (Array.isArray(d.fijos) ? d.fijos : []).map((f) => ({ id: idOk(f.id) || 'x' + uid(), concepto: txt(f.concepto), importe: num(f.importe), cat: catOk(f.cat), sub: idOk(f.sub), tag: idOk(f.tag), dia: Math.min(31, Math.max(1, num(f.dia) || 1)), ultimo: /^\d{4}-\d{2}$/.test(f.ultimo) ? f.ultimo : hoy().slice(0, 7) }));
   e.presupuesto = num(d.presupuesto);
   for (const [k, r] of Object.entries(d.reglas && typeof d.reglas === 'object' ? d.reglas : {}).slice(0, 2000)) e.reglas[txt(k)] = { concepto: txt(r?.concepto), cat: catOk(r?.cat), sub: idOk(r?.sub), tag: idOk(r?.tag) };
   return e;
@@ -294,7 +294,7 @@ function aplicarFijos() {
       if (a > aH || (a === aH && m > mH)) break;
       const dia = Math.min(f.dia, diasMes(a, m));
       if (a === aH && m === mH && dia > ahora.getDate()) break;
-      E.movs.push({ id: 'f' + uid(), tipo: 'gasto', importe: f.importe, concepto: f.concepto, cat: f.cat, sub: f.sub || '', tag: '', fecha: `${claveMes(a, m)}-${p2(dia)}`, origen: 'fijo', nota: '', ts: Date.now() });
+      E.movs.push({ id: 'f' + uid(), tipo: 'gasto', importe: f.importe, concepto: f.concepto, cat: f.cat, sub: f.sub || '', tag: f.tag || '', fecha: `${claveMes(a, m)}-${p2(dia)}`, origen: 'fijo', nota: '', ts: Date.now() });
       f.ultimo = claveMes(a, m); cambio = true;
     }
   }
@@ -572,7 +572,7 @@ function hojaMov(m, cola = false) {
     <label>Categoría</label><div class="chips" id="f-cats"></div><div id="f-subs"></div>
     <div class="dos"><div><label for="f-fec">Fecha</label><input class="campo" id="f-fec" type="date" value="${m.fecha}" max="2100-01-01"></div>
     <div><label for="f-not">Nota</label><input class="campo" id="f-not" placeholder="Opcional" value="${esc(m.nota)}"></div></div>
-    <div id="f-rep"></div>
+    <div id="f-rec"></div><div id="f-rep"></div>
     <button class="boton">Guardar</button>
     ${wallet ? '<button type="button" class="boton sec" data-h="luego">Más tarde</button>' : ''}
     ${nuevo ? '' : '<button type="button" class="boton pel" data-h="eliminar">Eliminar</button>'}
@@ -609,9 +609,13 @@ function hojaMov(m, cola = false) {
     caja.innerHTML = `<label>Subcategoría</label>${c ? `<div class="chips">${c.subs.map((x) => `<button type="button" class="chip ${x.id === selSub ? 'on' : ''}" data-sub="${x.id}">${esc(x.nombre)}</button>`).join('')}<button type="button" class="chip nueva" data-sub="+">+ Nueva</button></div>` : '<p class="nota" style="margin:8px 0 0">Elige primero la categoría.</p>'}
       ${E.etqs.length ? `<label>Etiqueta (opcional)</label><div class="chips">${E.etqs.map((x) => `<button type="button" class="chip ${x.id === selTag ? 'on' : ''}" data-tag="${x.id}">${esc(x.nombre)}</button>`).join('')}</div>` : ''}`;
   };
-  const pintarTipo = () => { $$('.seg button', hoja).forEach((b) => b.classList.toggle('on', b.dataset.tipo === tipo)); $('#f-cats').innerHTML = chipsCat(selCat, tipo === 'ingreso'); pintarSubs(); pintarRep(); };
+  // Gasto recurrente: crea un gasto fijo que se apunta solo cada mes
+  let rec = !!(m.fijo && E.fijos.some((f) => f.id === m.fijo));
+  const pintarRec = () => { const d = +($('#f-fec').value || hoy()).slice(8);
+    $('#f-rec').innerHTML = tipo === 'gasto' && m.origen !== 'fijo' ? `<label>Gasto recurrente</label><div class="chips"><button type="button" class="chip ${rec ? 'on' : ''}" data-rec="1" aria-pressed="${rec}">🔁 ${rec ? 'Se repite cada mes, el día ' + d : 'Repetir cada mes'}</button></div>` : ''; };
+  const pintarTipo = () => { $$('.seg button', hoja).forEach((b) => b.classList.toggle('on', b.dataset.tipo === tipo)); $('#f-cats').innerHTML = chipsCat(selCat, tipo === 'ingreso'); pintarSubs(); pintarRec(); pintarRep(); };
   pintarTipo(); ancho(); imp.addEventListener('input', ancho);
-  hoja.oninput = (e) => { if (e.target.id === 'f-otro') { reparto = leerParte(e.target.value); resumen(); } if (e.target.id === 'f-imp') resumen(); };
+  hoja.oninput = (e) => { if (e.target.id === 'f-otro') { reparto = leerParte(e.target.value); resumen(); } if (e.target.id === 'f-imp') resumen(); if (e.target.id === 'f-fec') pintarRec(); };
   hoja.onclick = (e) => {
     const t = e.target.closest('[data-tipo]'), c = e.target.closest('[data-cat]'), h = e.target.closest('[data-h]'), pa = e.target.closest('[data-parte]'), qd = e.target.closest('[data-qdev]');
     if (t?.dataset.tipo === 'dev') return hojaDev(aCentimos(imp.value));
@@ -625,6 +629,7 @@ function hojaMov(m, cola = false) {
       if (sb.dataset.sub !== '+') selSub = sb.dataset.sub; else { const n = (prompt('Nombre de la nueva subcategoría') || '').trim(); if (n && cc) selSub = nuevaSub(cc, n); }
       tocada = true; pintarSubs(); }
     if (tg) { selTag = selTag === tg.dataset.tag ? '' : tg.dataset.tag; pintarSubs(); }
+    if (e.target.closest('[data-rec]')) { rec = !rec; pintarRec(); }
     if (h?.dataset.h === 'luego') { cerrarHoja(); pintar(); }
     if (h?.dataset.h === 'eliminar' && confirm('¿Eliminar este movimiento?')) { E.movs = E.movs.filter((x) => x.id !== m.id); guardar(); cerrarHoja(); pintar(); aviso('Eliminado'); }
   };
@@ -641,7 +646,13 @@ function hojaMov(m, cola = false) {
     if (tipo === 'gasto') { anadirDev(); if (reparto) m.reparto = reparto; if (devs.length) m.devs = devs; }
     if (nuevo) { Object.assign(m, { id: 'm' + uid(), origen: 'manual', ts: Date.now() }); E.movs.push(m); }
     if (m.comercio && m.concepto) E.reglas[claveRegla(m.comercio)] = { concepto: m.concepto, cat: m.cat, sub: m.sub, tag: m.tag };
-    guardar(); cerrarHoja(); pintar(); aviso('Guardado');
+    if (m.origen !== 'fijo') {
+      let f = E.fijos.find((x) => x.id === m.fijo);
+      if (rec && tipo === 'gasto') { const datos = { concepto: m.concepto || m.comercio, importe, cat: m.cat, sub: m.sub, tag: m.tag, dia: +m.fecha.slice(8) };
+        if (f) Object.assign(f, datos); else { f = { id: 'x' + uid(), ultimo: m.fecha.slice(0, 7), ...datos }; E.fijos.push(f); m.fijo = f.id; } }
+      else { if (f) E.fijos = E.fijos.filter((x) => x !== f); delete m.fijo; }
+    }
+    guardar(); aplicarFijos(); cerrarHoja(); pintar(); aviso(rec && tipo === 'gasto' ? 'Guardado · se repetirá cada mes' : 'Guardado');
     const sig = cola && pendientes()[0]; if (sig) setTimeout(() => hojaMov(sig, true), 250);
   };
   setTimeout(() => (wallet || m.importe ? con : imp).focus(), 80);
