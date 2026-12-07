@@ -800,7 +800,9 @@ const VISTAS = { inicio: vistaInicio, movimientos: vistaMovimientos, analisis: v
 const tabActual = () => { const t = location.hash.replace('#/', ''); return VISTAS[t] ? t : 'inicio'; };
 function pintar() {
   const t = tabActual();
-  vista.innerHTML = VISTAS[t]();
+  // Abierta como app aparte (icono antiguo de la pantalla de inicio): sus datos no son los de Safari
+  const aparte = !servidor && (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches);
+  vista.innerHTML = (aparte && t === 'inicio' ? '<div class="tarjeta" style="margin:0 0 20px"><b>Estás en la app de la pantalla de inicio</b><small>Guarda sus datos aparte y los pagos de Wallet no llegan aquí. Borra este icono, abre la app en Safari y vuelve a añadirlo.</small></div>' : '') + VISTAS[t]();
   $$('#barra a').forEach((a) => a.classList.toggle('on', a.dataset.tab === t));
   if (t === 'inicio') activarGrafica();
 }
